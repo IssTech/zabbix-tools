@@ -21,12 +21,12 @@ QUERIES = {
     # --- DISCOVERY QUERIES (For LLD) ---
     "discovery_stgpool": "select stgpool_name from stgpools",
     
-   # --- PARAMETERIZED CHECKS (Item Prototypes) ---
-    "stgpool_util": "select coalesce(pct_utilized, local_pct_utilized, 0) from stgpools where stgpool_name='{0}'",
-    "stgpool_capacity": "select coalesce(est_capacity_mb, local_est_capacity_mb, total_cloud_space_mb, 0) from stgpools where stgpool_name='{0}'",
+    # --- PARAMETERIZED CHECKS (Item Prototypes) ---
+    "stgpool_util": "select pct_utilized, local_pct_utilized from stgpools where stgpool_name='{0}'",
+    "stgpool_capacity": "select est_capacity_mb, local_est_capacity_mb, total_cloud_space_mb from stgpools where stgpool_name='{0}'",
     
     # --- MULTI-VALUE CHECKS (JSON Output) ---
-    "stgpool_stats": "select coalesce(pct_utilized, local_pct_utilized, 0), coalesce(est_capacity_mb, local_est_capacity_mb, total_cloud_space_mb, 0) from stgpools where stgpool_name='{0}'",
+    "stgpool_stats": "select pct_utilized, local_pct_utilized, est_capacity_mb, local_est_capacity_mb, total_cloud_space_mb from stgpools where stgpool_name='{0}'",
     #"scratch_count": "select count(*) from libvolumes where status='Scratch' and library_name='{0}'"
 }
 
@@ -102,15 +102,21 @@ def run_query(query_key, param, config, server_override=None):
         )
         
         # Handle ISP Errors
-        if "ANS" in result.stdout or result.returncode != 0:
+        if result.returncode != 0 or "ANS" in result.stdout or "ANR" in result.stdout:
              if "ANR2034E" in result.stdout: # No match found
                  print("0")
                  return
-             if "ANS" in result.stdout:
-                 print(f"Error: ISP Client failed: {result.stdout.strip()}")
-                 sys.exit(1)
+             print(f"Error: ISP Client/Server failed: {result.stdout.strip()}")
+             sys.exit(1)
 
         output = result.stdout.strip()
+        
+        def extract_first_valid(row_data):
+            """Helper to find the first non-empty value in a TSM CSV row."""
+            for item in row_data:
+                if item and str(item).strip():
+                    return str(item).strip()
+            return "0"
         
         # --- MODE 1: DISCOVERY (JSON) ---
         if query_key.startswith("discovery_"):
@@ -129,13 +135,14 @@ def run_query(query_key, param, config, server_override=None):
             reader = csv.reader(io.StringIO(output))
             for row in reader:
                 if row:
+                    row += [''] * 5 # Ensure enough columns
                     stats = {
-                        "pct_utilized": float(row[0]) if row[0] else 0.0,
-                        "est_capacity_mb": float(row[1]) if len(row) > 1 and row[1] else 0.0
+                        "pct_utilized": float(extract_first_valid([row[0], row[1]])),
+                        "est_capacity_mb": float(extract_first_valid([row[2], row[3], row[4]]))
                     }
                     print(json.dumps(stats))
                     return
-            print(json.dumps({"pct_utilized": 0, "est_capacity_mb": 0}))
+            print(json.dumps({"pct_utilized": 0.0, "est_capacity_mb": 0.0}))
             return
 
         # --- MODE 3: STANDARD VALUE ---
@@ -146,7 +153,7 @@ def run_query(query_key, param, config, server_override=None):
         reader = csv.reader(io.StringIO(output))
         for row in reader:
             if row:
-                print(row[0] if row[0] else "0")
+                print(extract_first_valid(row))
                 return
 
     except subprocess.TimeoutExpired:
@@ -166,4 +173,4 @@ if __name__ == "__main__":
     args = parser.parse_args()
     
     cfg = load_config(args.config)
-    run_query(args.query, args.param, cfg, args.server) 
+    run_query(args.query, args.param, cfg, args.server)

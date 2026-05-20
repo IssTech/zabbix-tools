@@ -1,0 +1,19 @@
+[default]
+access_key = 111111111111111111111111111
+secret_key = 111111111111111111111111111
+check_ssl_certificate = True
+guess_mime_type = True
+host_base = s3.mycompany.com
+host_bucket = s3.mycompany.com
+use_https = True
+progress_meter = True
+
+[profile1]
+access_key = 11111111111111111111111111
+secret_key = 11111111111111111111111111
+check_ssl_certificate = True
+guess_mime_type = True
+host_base = s3.mycompany.com
+host_bucket = s3.mycompany.com
+use_https = True
+progress_meter = True
